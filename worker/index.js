@@ -14,6 +14,18 @@ import oiHistory from '../api/oi-history.js';
 import staking from '../api/staking.js';
 import yields from '../api/yields.js';
 
+// Node's fetch (what the handlers ran on in Vercel) sends "User-Agent: node" when a request sets
+// none; Workers send no User-Agent at all, and some upstreams (CoinGecko, Binance) answer 403
+// to that. Add the same default so every handler sees the upstream behave as it did on Vercel.
+const nativeFetch = globalThis.fetch;
+globalThis.fetch = function (input, init) {
+  const req = new Request(input, init);
+  if (req.headers.has('User-Agent')) return nativeFetch(req);
+  const headers = new Headers(req.headers);
+  headers.set('User-Agent', 'node');
+  return nativeFetch(new Request(req, { headers }));
+};
+
 // Same routes Vercel exposed (files starting with "_" are helpers, not routes).
 const ROUTES = {
   bybit, cmc, derivatives, etf, kimchi, liquidity, macro, market,
