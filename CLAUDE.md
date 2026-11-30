@@ -4,6 +4,15 @@ Static site on Vercel (`index.html`, `derivatives.html`, `liquidity.html`) with 
 routes in `api/`. Functions run in Seoul (`vercel.json` → `icn1`); Binance and Bybit block US
 regions, so keep that setting.
 
+The same site also deploys to Cloudflare Workers (`wrangler.jsonc`, entry `worker/index.js`).
+The Worker serves the repo root as static assets and runs the `api/*.js` handlers unchanged
+through a req/res shim, so keep handlers in the Vercel `module.exports = (req, res) => …` shape
+and register any new route in `ROUTES` in `worker/index.js`. `s-maxage`/`stale-while-revalidate`
+are honored there with the Cache API. The Worker is pinned to Seoul
+(`placement.region = aws:ap-northeast-2`) for the same Binance/Bybit reason. Secrets
+(`CMC_API_KEY`, `FRED_API_KEY`) are set separately in Cloudflare. Files that must not be public
+go in `.assetsignore`.
+
 ## Rules for every chart
 
 - **Every chart gets a mouse tracker.** Hovering shows a crosshair and a tooltip with the date

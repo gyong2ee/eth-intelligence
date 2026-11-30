@@ -1,0 +1,22 @@
+{
+  // Cloudflare Workers deployment (runs alongside the Vercel one; vercel.json is unchanged).
+  "name": "eth-intelligence",
+  "main": "worker/index.js",
+  "compatibility_date": "2025-09-01",
+  // nodejs_compat lets the api/ handlers keep using require() and process.env
+  // (process.env is filled from the Worker's variables and secrets).
+  "compatibility_flags": ["nodejs_compat"],
+  // Binance and Bybit refuse US regions, so on Vercel the functions ran in Seoul (icn1).
+  // Pin the Worker next to AWS Seoul so the api/ calls leave from Korea as before.
+  "placement": { "region": "aws:ap-northeast-2" },
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    // Only "/" (start page) and /api/* run the Worker; every other path is a plain static file.
+    "run_worker_first": ["/", "/api/*"],
+    // Serve /derivatives.html at /derivatives.html (no clean-URL redirects), as on Vercel.
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "observability": { "enabled": true }
+}
