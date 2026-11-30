@@ -32,6 +32,31 @@ const ROUTES = {
   'oi-history': oiHistory, staking, yields,
 };
 
+// Binance (fapi) answers 403 and CoinGecko answers 429 to Cloudflare's shared egress IPs, so
+// these routes are relayed from the Vercel deployment (Seoul) while it stays up. The data and
+// JSON are exactly what Vercel serves. Set VERCEL_ORIGIN to change the origin.
+const RELAYED = {
+  derivatives: () => true,
+  market: (q) => ['funding', 'oi', 'price'].includes(q.get('source')),
+};
+const DEFAULT_VERCEL_ORIGIN = 'https://eth-intelligence.vercel.app';
+function relayHandler(env) {
+  return async (req, res) => {
+    const origin = String(env.VERCEL_ORIGIN || DEFAULT_VERCEL_ORIGIN).replace(/\/$/, '');
+    try {
+      const r = await fetch(origin + req.url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(25000) });
+      const body = await r.text();
+      res.status(r.status);
+      res.setHeader('Content-Type', r.headers.get('Content-Type') || 'application/json; charset=utf-8');
+      // Vercel strips its CDN directives before answering, so restore the handlers' own policy.
+      if (r.ok) res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
+      res.end(body);
+    } catch (e) {
+      res.status(502).json({ error: 'Vercel relay: ' + e.message });
+    }
+  };
+}
+
 // Run a Node/Vercel style handler(req, res) and turn what it wrote into a Response.
 function runHandler(handler, request, url) {
   return new Promise((resolve, reject) => {
@@ -117,9 +142,10 @@ async function produce(handler, request, url, cacheKey, ctx) {
   return response;
 }
 
-async function handleApi(request, url, ctx) {
+async function handleApi(request, url, env, ctx) {
   const name = url.pathname.replace(/^\/api\//, '').replace(/\.js$/, '').replace(/\/$/, '');
-  const handler = Object.hasOwn(ROUTES, name) ? ROUTES[name] : null;
+  let handler = Object.hasOwn(ROUTES, name) ? ROUTES[name] : null;
+  if (handler && Object.hasOwn(RELAYED, name) && RELAYED[name](url.searchParams)) handler = relayHandler(env);
   if (!handler) {
     return new Response('The page could not be found.\n\nNOT_FOUND\n', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   }
@@ -141,7 +167,7 @@ async function handleApi(request, url, ctx) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return handleApi(request, url, ctx);
+    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return handleApi(request, url, env, ctx);
     // "/" is the start page (index.html), as on Vercel; every other path is the exact file.
     if (url.pathname === '/') return env.ASSETS.fetch(new Request(new URL('/index.html', url), request));
     return env.ASSETS.fetch(request);
